@@ -1,0 +1,43 @@
+name: eil-infra
+
+# Lightweight stack: just postgres + redis. Use this when you want to run
+# the EIL apps locally with `bun run` directly (faster dev loop than the
+# full compose stack).
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: eil-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: eil
+      POSTGRES_PASSWORD: eil_dev_password
+      POSTGRES_DB: eil
+    ports:
+      - "55432:5432"
+    volumes:
+      - eil-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eil -d eil"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    container_name: eil-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "56379:6379"
+    volumes:
+      - eil-redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  eil-pgdata: {}
+  eil-redisdata: {}

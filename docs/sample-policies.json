@@ -1,0 +1,27 @@
+[
+  {
+    "tenantId": "tenant_demo",
+    "agentId": "agent_demo",
+    "allowedScopes": [
+      "crm.contact.create",
+      "crm.contact.read",
+      "email.send",
+      "policy.quote.generate"
+    ],
+    "deniedScopes": ["payment.refund.issue", "admin.*"],
+    "conditions": { "environments": ["prod", "test"], "maxTtlSeconds": 30 }
+  },
+  {
+    "tenantId": "tenant_demo",
+    "agentId": "agent_underwriter",
+    "allowedScopes": ["crm.contact.read", "policy.quote.generate"],
+    "deniedScopes": ["payment.*", "admin.*"],
+    "conditions": { "environments": ["prod"], "maxTtlSeconds": 15 }
+  },
+  {
+    "tenantId": "tenant_demo",
+    "agentId": "agent_support",
+    "allowedScopes": ["crm.contact.read", "email.send"],
+    "conditions": { "environments": ["prod"], "maxTtlSeconds": 20, "allowedMethods": ["GET", "POST"] }
+  }
+]

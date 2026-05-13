@@ -1,0 +1,52 @@
+{
+  "name": "execution-integrity-layer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Execution Integrity Layer (EIL) — per-request authorisation and signed tool execution for AI agent platforms",
+  "license": "UNLICENSED",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "bun run --filter '*' build",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun test",
+    "test:unit": "bun test tests/unit",
+    "test:integration": "bun test tests/integration",
+    "test:adversarial": "bun test tests/adversarial",
+    "test:all": "bun test tests",
+    "dev:issuer": "bun run --cwd apps/issuer-service dev",
+    "dev:verifier": "bun run --cwd apps/verifier-service dev",
+    "dev:proxy": "bun run --cwd apps/tool-proxy dev",
+    "prisma:generate": "prisma generate --schema=prisma/schema.prisma",
+    "prisma:migrate": "prisma migrate deploy --schema=prisma/schema.prisma",
+    "prisma:migrate:dev": "prisma migrate dev --schema=prisma/schema.prisma",
+    "prisma:studio": "prisma studio --schema=prisma/schema.prisma",
+    "seed": "bun run scripts/seed.ts",
+    "demo": "bun run scripts/demo.ts",
+    "docker:up": "docker compose -f infra/docker/docker-compose.yml up -d",
+    "docker:down": "docker compose -f infra/docker/docker-compose.yml down",
+    "docker:logs": "docker compose -f infra/docker/docker-compose.yml logs -f"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^25.7.0",
+    "@types/pg": "^8.20.0",
+    "fastify": "^5.8.5",
+    "ioredis": "^5.10.1",
+    "prisma": "^7.8.0",
+    "typescript": "^6.0.3",
+    "zod": "^4.4.3"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.8.0",
+    "@prisma/client": "^7.8.0",
+    "dotenv": "^17.4.2",
+    "pg": "^8.20.0"
+  },
+  "engines": {
+    "bun": ">=1.3.0"
+  }
+}

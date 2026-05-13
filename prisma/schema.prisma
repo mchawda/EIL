@@ -1,0 +1,211 @@
+// Execution Integrity Layer (EIL) — data model
+// All tables are tenant-scoped. RLS is not enabled at the DB level for v1
+// (tenant scoping is enforced in application layer + composite indexes),
+// but the schema is shaped so RLS can be added without migration churn.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "./generated/client"
+  moduleFormat = "esm"
+  runtime      = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum KeyStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum VerificationStatus {
+  SUCCESS
+  DENIED
+  REJECTED
+  ERROR
+}
+
+enum AuditEventType {
+  GRANT_ISSUED
+  GRANT_DENIED
+  GRANT_VERIFIED
+  GRANT_REJECTED
+  REQUEST_EXECUTED
+  REQUEST_FAILED
+  KEY_REVOKED
+  KEY_ROTATED
+  POLICY_UPDATED
+  APPROVAL_REQUESTED
+  APPROVAL_GRANTED
+  APPROVAL_DENIED
+  APPROVAL_EXPIRED
+  GRANT_FROM_APPROVAL
+  EVIDENCE_BUILT
+  EVIDENCE_VERIFIED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  DENIED
+  EXPIRED
+  CONSUMED
+}
+
+enum EvidencePackageStatus {
+  ACTIVE
+  REVOKED
+}
+
+/// Signing keys per tenant. The raw secret is never stored. Only the
+/// AES-256-GCM ciphertext (nonce || ciphertext || authTag) — base64 — is
+/// persisted. Decryption requires the KMS master key.
+model SigningKey {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id")
+  keyId            String    @map("key_id")
+  secretCiphertext String    @map("secret_ciphertext")
+  algorithm        String    @default("HMAC-SHA256")
+  status           KeyStatus @default(ACTIVE)
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  rotatedAt DateTime? @map("rotated_at")
+  expiresAt DateTime? @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+
+  @@unique([tenantId, keyId])
+  @@index([tenantId, status])
+  @@map("signing_keys")
+}
+
+/// Per-tenant, per-agent policy. The policy itself is a versioned JSON
+/// document validated by the policy engine on read.
+model AgentPolicy {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id")
+  agentId    String   @map("agent_id")
+  policyJson Json     @map("policy_json")
+  version    Int      @default(1)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, agentId])
+  @@index([tenantId])
+  @@map("agent_policies")
+}
+
+/// Append-only audit log of all grant / verify / execute events. Never
+/// updated, never deleted. The application must not expose mutation
+/// endpoints for this table.
+///
+/// Hash-chain: each row carries the SHA-256 hash of (`prev_hash` ||
+/// canonical(payload)). The chain is per-tenant; `sequence` is a
+/// monotonic integer per tenant produced under an advisory lock so two
+/// concurrent writers can never produce the same sequence. Verifiers
+/// walk the chain by ascending sequence and recompute `event_hash`.
+model ExecutionAuditEvent {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @map("tenant_id")
+  sequence           BigInt             @map("sequence")
+  prevHash           String?            @map("prev_hash")
+  eventHash          String             @map("event_hash")
+  grantId            String             @map("grant_id")
+  agentId            String             @map("agent_id")
+  workflowId         String?            @map("workflow_id")
+  tool               String
+  action             String
+  resource           String?
+  scope              String?
+  keyId              String?            @map("key_id")
+  requestHash        String             @map("request_hash")
+  eventType          AuditEventType     @map("event_type")
+  verificationStatus VerificationStatus @map("verification_status")
+  verificationReason String?            @map("verification_reason")
+  severity           String?
+  executed           Boolean            @default(false)
+  upstreamStatusCode Int?               @map("upstream_status_code")
+  metadata           Json?
+  createdAt          DateTime           @default(now()) @map("created_at")
+
+  @@unique([tenantId, sequence], map: "uq_audit_tenant_sequence")
+  @@unique([tenantId, eventHash], map: "uq_audit_tenant_event_hash")
+  @@index([tenantId, createdAt])
+  @@index([tenantId, agentId, createdAt])
+  @@index([tenantId, grantId])
+  @@index([tenantId, eventType, createdAt])
+  @@map("execution_audit_events")
+}
+
+/// Per-tenant monotonic sequence counter for the audit chain. Updated
+/// inside the same transaction that inserts the audit row. A single row
+/// per tenant; row-level lock = sequence lock.
+model AuditChainHead {
+  tenantId      String   @id @map("tenant_id")
+  lastSequence  BigInt   @default(0) @map("last_sequence")
+  lastEventHash String?  @map("last_event_hash")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("audit_chain_head")
+}
+
+/// Approval requests. Created by the issuer when the policy engine
+/// returns `require_approval`. An admin must approve or deny via the
+/// approvals API before a signed grant can be materialised.
+model ApprovalRequest {
+  id                String         @id @default(uuid()) @db.Uuid
+  tenantId          String         @map("tenant_id")
+  agentId           String         @map("agent_id")
+  workflowId        String?        @map("workflow_id")
+  tool              String
+  action            String
+  resource          String?
+  method            String
+  path              String
+  bodyHash          String         @map("body_hash")
+  requestBody       Json?          @map("request_body")
+  scope             String
+  status            ApprovalStatus @default(PENDING)
+  reasonCodes       String[]       @map("reason_codes")
+  constraints       Json?
+  rationale         String?
+  requestedBy       String?        @map("requested_by")
+  decidedBy         String?        @map("decided_by")
+  decidedAt         DateTime?      @map("decided_at")
+  expiresAt         DateTime       @map("expires_at")
+  consumedGrantId   String?        @map("consumed_grant_id")
+  consumedAt        DateTime?      @map("consumed_at")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, agentId, status])
+  @@map("approval_requests")
+}
+
+/// Merkle-rooted audit evidence package. Builds a Merkle tree over
+/// `event_hash`es in a given (tenant, time window, optional event_type
+/// filter). The platform optionally signs the digest with Ed25519 so
+/// regulators can verify the package against a known public key without
+/// access to the database.
+model AuditEvidencePackage {
+  id              String                @id @default(uuid()) @db.Uuid
+  tenantId        String                @map("tenant_id")
+  periodStart     DateTime              @map("period_start")
+  periodEnd       DateTime              @map("period_end")
+  eventTypeFilter String?               @map("event_type_filter")
+  leafCount       Int                   @map("leaf_count")
+  firstSequence   BigInt                @map("first_sequence")
+  lastSequence    BigInt                @map("last_sequence")
+  merkleRoot      String                @map("merkle_root")
+  signingPublicKey String?              @map("signing_public_key")
+  signature       String?
+  status          EvidencePackageStatus @default(ACTIVE)
+  metadata        Json?
+  createdAt       DateTime              @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, periodStart, periodEnd])
+  @@map("audit_evidence_packages")
+}

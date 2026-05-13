@@ -1,0 +1,25 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@eil/core": ["./packages/core/src/index.ts"],
+      "@eil/canonicalizer": ["./packages/canonicalizer/src/index.ts"],
+      "@eil/crypto": ["./packages/crypto/src/index.ts"],
+      "@eil/policy-engine": ["./packages/policy-engine/src/index.ts"],
+      "@eil/audit": ["./packages/audit/src/index.ts"],
+      "@eil/sdk": ["./packages/sdk/src/index.ts"],
+      "@eil/db": ["./packages/db/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "apps/*/src/**/*.ts",
+    "tests/**/*.ts",
+    "scripts/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "prisma/generated/**"
+  ]
+}
